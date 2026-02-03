@@ -74,6 +74,15 @@ struct ArgsInfo
   // Assembler listing file.
   std::filesystem::path output_al;
 
+  // PDB file (MSVC). Contains pathname if not empty.
+  std::filesystem::path output_pdb;
+
+  // Prefix for trimming PDB paths (MSVC /d1trimfile).
+  std::string msvc_trimfile;
+
+  // Trimmed PDB path remainder for hashing (MSVC).
+  std::string msvc_pdb_remainder;
+
   // The given PCH filepath being compiled to (by -Fp option).
   std::filesystem::path orig_included_pch_file;
 
@@ -114,6 +123,9 @@ struct ArgsInfo
 
   // Whether to strip color codes from diagnostic messages on output.
   bool strip_diagnostics_colors = false;
+
+  // Whether MSVC /Zi is used.
+  bool msvc_zi = false;
 
   // Have we seen --?
   bool seen_double_dash = false;

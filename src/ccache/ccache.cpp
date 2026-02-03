@@ -1043,6 +1043,12 @@ write_result(Context& ctx,
     LOG("Source dependencies file {} missing", ctx.args_info.output_sd);
     return false;
   }
+  if (!ctx.args_info.output_pdb.empty()
+      && !serializer.add_file(core::result::FileType::pdb,
+                              ctx.args_info.output_pdb)) {
+    LOG("PDB file {} missing", ctx.args_info.output_pdb);
+    return false;
+  }
   if (ctx.args_info.seen_split_dwarf
       // Only store .dwo file if it was created by the compiler (GCC and Clang
       // behave differently e.g. for "-gsplit-dwarf -g1").
@@ -1754,6 +1760,12 @@ hash_common_info(const Context& ctx, const util::Args& args, Hash& hash)
     LOG("Hashing object file directory {}", output_obj_dir);
     hash.hash_delimiter("source path");
     hash.hash(output_obj_dir);
+  }
+
+  if (ctx.args_info.msvc_zi) {
+    LOG("Hashing PDB remainder {}", ctx.args_info.msvc_pdb_remainder);
+    hash.hash_delimiter("msvc_pdb_remainder");
+    hash.hash(ctx.args_info.msvc_pdb_remainder);
   }
 
   if (ctx.args_info.seen_split_dwarf) {
