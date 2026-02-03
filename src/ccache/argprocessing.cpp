@@ -804,9 +804,17 @@ process_option_arg(const Context& ctx,
     return Statistic::none;
   }
 
-  if (config.is_compiler_group_msvc() && util::starts_with(arg, "-Fd")) {
-    state.add_compiler_only_arg_no_hash(args[i]);
-    return Statistic::none;
+  if (config.is_compiler_group_msvc()) {
+    if (util::starts_with(arg, "-Fd")) {
+      args_info.output_pdb = arg.substr(3);
+      state.add_compiler_only_arg_no_hash(args[i]);
+      return Statistic::none;
+    }
+    if (util::starts_with(arg, "-d1trimfile:")) {
+      args_info.msvc_trimfile = arg.substr(12);
+      state.add_compiler_only_arg_no_hash(args[i]);
+      return Statistic::none;
+    }
   }
 
   if (config.is_compiler_group_msvc()
@@ -1467,12 +1475,46 @@ process_args(Context& ctx)
     return tl::unexpected(Statistic::unsupported_compiler_option);
   }
 
-  if (!state.last_seen_msvc_z_debug_option.empty()
-      && state.last_seen_msvc_z_debug_option.substr(2) != "7") {
-    // /Zi and /ZI are unsupported, but /Z7 is fine.
-    LOG("Compiler option {} is unsupported",
-        state.last_seen_msvc_z_debug_option);
-    return tl::unexpected(Statistic::unsupported_compiler_option);
+  if (!state.last_seen_msvc_z_debug_option.empty()) {
+    std::string normalized_debug_opt =
+      make_dash_option(ctx.config, state.last_seen_msvc_z_debug_option);
+    if (normalized_debug_opt == "-Zi") {
+      args_info.msvc_zi = true;
+
+      if (args_info.output_pdb.empty()) {
+        LOG_RAW("MSVC /Zi requires /Fd to be cacheable");
+        return tl::unexpected(Statistic::unsupported_compiler_option);
+      }
+      if (args_info.msvc_trimfile.empty()) {
+        LOG_RAW("MSVC /Zi requires /d1trimfile to be cacheable");
+        return tl::unexpected(Statistic::unsupported_compiler_option);
+      }
+      if (util::ends_with(util::pstr(args_info.output_pdb).str(), "/")
+          || util::ends_with(util::pstr(args_info.output_pdb).str(), "\\")) {
+        LOG("MSVC /Zi with /Fd pointing to a directory is unsupported: {}",
+            args_info.output_pdb);
+        return tl::unexpected(Statistic::unsupported_compiler_option);
+      }
+
+      fs::path absolute_pdb = ctx.actual_cwd / args_info.output_pdb;
+      std::string absolute_pdb_str = util::pstr(absolute_pdb).str();
+      if (!util::starts_with(absolute_pdb_str, args_info.msvc_trimfile)) {
+        LOG("MSVC /Zi: /Fd path ({}) does not start with /d1trimfile prefix"
+            " ({})",
+            absolute_pdb_str,
+            args_info.msvc_trimfile);
+        return tl::unexpected(Statistic::unsupported_compiler_option);
+      }
+      args_info.msvc_pdb_remainder =
+        absolute_pdb_str.substr(args_info.msvc_trimfile.size());
+      LOG("MSVC /Zi: using PDB remainder {} for hashing",
+          args_info.msvc_pdb_remainder);
+    } else if (normalized_debug_opt != "-Z7") {
+      // /ZI and others are unsupported, but /Z7 is fine.
+      LOG("Compiler option {} is unsupported",
+          state.last_seen_msvc_z_debug_option);
+      return tl::unexpected(Statistic::unsupported_compiler_option);
+    }
   }
 
   // Don't try to second guess the compiler's heuristics for stdout handling.
@@ -1506,6 +1548,10 @@ process_args(Context& ctx)
 
   args_info.orig_output_obj = args_info.output_obj;
   args_info.output_obj = core::make_relative_path(ctx, args_info.output_obj);
+
+  if (!args_info.output_pdb.empty()) {
+    args_info.output_pdb = core::make_relative_path(ctx, args_info.output_pdb);
+  }
 
   // Determine a filepath for precompiled header.
   if (ctx.config.is_compiler_group_msvc() && args_info.generating_pch) {
